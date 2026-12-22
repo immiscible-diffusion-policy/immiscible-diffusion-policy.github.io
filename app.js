@@ -1,3 +1,44 @@
+// Reading versions. The head script sets data-view before first paint; this keeps the
+// buttons, the URL (?view=technical) and the saved choice in step, and keeps the reader's place.
+(() => {
+  const root = document.documentElement;
+  const buttons = [...document.querySelectorAll('[data-view-choice]')];
+  const status = document.getElementById('view-status');
+  const labels = {general: 'General version', technical: 'Technical version'};
+  const sync = view => buttons.forEach(button =>
+    button.setAttribute('aria-pressed', String(button.dataset.viewChoice === view)));
+  const anchor = () => [...document.querySelectorAll('main > section[id], main > div[id]')]
+    .find(section => section.getBoundingClientRect().bottom > 80);
+  const setView = (view, announce) => {
+    if (view === root.dataset.view) return;
+    const keep = window.scrollY > 200 ? anchor() : null;
+    const before = keep ? keep.getBoundingClientRect().top : 0;
+    root.dataset.view = view;
+    sync(view);
+    try { localStorage.setItem('idp-view', view); } catch (_) { /* Storage may be unavailable. */ }
+    const url = new URL(location.href);
+    if (view === 'technical') url.searchParams.set('view', 'technical');
+    else url.searchParams.delete('view');
+    history.replaceState(history.state, '', url);
+    if (keep) window.scrollBy(0, keep.getBoundingClientRect().top - before);
+    if (announce && status) status.textContent = `Showing the ${labels[view].toLowerCase()}.`;
+    document.dispatchEvent(new CustomEvent('idp:viewchange', {detail: {view}}));
+  };
+  sync(root.dataset.view === 'technical' ? 'technical' : 'general');
+  buttons.forEach(button => button.addEventListener('click', () => setView(button.dataset.viewChoice, true)));
+  // A link straight to a technical-only anchor opens the technical version.
+  const openHashTarget = () => {
+    let target = null;
+    try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch (_) { return; }
+    if (target && target.closest('.only-technical') && root.dataset.view !== 'technical') {
+      setView('technical', false);
+      target.scrollIntoView();
+    }
+  };
+  openHashTarget();
+  window.addEventListener('hashchange', openHashTarget);
+})();
+
 'use strict';
 const tabs = [...document.querySelectorAll('.task-tab')];
 const panel = document.getElementById('result-panel');
@@ -297,7 +338,7 @@ tabs.forEach((tab,index) => {
     }
   });
 });
-fetch('data/results.json?v=task-panels-2', {cache: 'no-cache'}).then(response => {
+fetch('data/results.json?v=site-copy-20261222', {cache: 'no-cache'}).then(response => {
   if (!response.ok) throw new Error('Unable to load results');
   return response.json();
 }).then(data => {
@@ -423,6 +464,7 @@ if ('IntersectionObserver' in window) {
   window.addEventListener('hashchange', showHash);
   document.addEventListener('focusin', event => showTarget(event.target));
   reducedMotion.addEventListener('change', configureReveals);
+  document.addEventListener('idp:viewchange', configureReveals);
   let resizeFrame;
   window.addEventListener('resize', () => {
     cancelAnimationFrame(resizeFrame);
