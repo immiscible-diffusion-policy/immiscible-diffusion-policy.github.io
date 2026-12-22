@@ -37,8 +37,8 @@
         47.6,
         15
       ],
-      "takeaway": "The minority behavior occurs 14.6 times as often.",
-      "description": "The less frequent mode rises from 2.40% to 35.00%, while task coverage stays at approximately 95%.",
+      "takeaway": "The less-used behavior appears 14.6× as often.",
+      "description": "It rises from 2.40% to 35.00% of rollouts, while task coverage stays at about 95%.",
       "time": 70.3,
       "modalities": [
         "Clockwise pushing",
@@ -47,7 +47,7 @@
       "modalityDescription": "The object shaped like a T can reach its target by rotating in either direction.",
       "frequencyLabels": [
         "Dominant modality",
-        "Non dominant modality"
+        "Non-dominant modality"
       ],
       "frequencyNote": "The paper aggregates the dominant and alternative behaviors identified for each vanilla training seed. The dominant behavior can differ across seeds; colors therefore identify frequency groups, not fixed physical behaviors.",
       "rollout": {
@@ -102,8 +102,8 @@
         46.67,
         30
       ],
-      "takeaway": "The minority mode increases from 3.33% to 20%.",
-      "description": "The less frequent mode increases from 3.33% to 20.00%, with unchanged overall success.",
+      "takeaway": "The less-used behavior appears 6.0× as often.",
+      "description": "It rises from 3.33% to 20.00% of rollouts, and overall success is unchanged at 96.67%.",
       "time": 80.3,
       "modalities": [
         "Left arm picks first",
@@ -112,7 +112,7 @@
       "modalityDescription": "The two behaviors differ in which arm first picks up a block.",
       "frequencyLabels": [
         "Dominant modality",
-        "Non dominant modality"
+        "Non-dominant modality"
       ],
       "frequencyNote": "The paper aggregates the dominant and alternative behaviors identified for each vanilla training seed. The dominant behavior can differ across seeds; colors therefore identify frequency groups, not fixed physical behaviors.",
       "rollout": {
@@ -167,8 +167,8 @@
         45.56,
         16.67
       ],
-      "takeaway": "The minority mode increases from 4.44% to 33.33%.",
-      "description": "The less frequent mode rises from 4.44% to 33.33%. Overall success changes from 100.00% to 97.78%.",
+      "takeaway": "The less-used behavior appears 7.5× as often.",
+      "description": "It rises from 4.44% to 33.33% of rollouts. Overall success changes from 100.00% to 97.78%.",
       "time": 88.9,
       "modalities": [
         "Left arm places bread first",
@@ -177,7 +177,7 @@
       "modalityDescription": "Both arms grasp bread; the behavior is defined by which arm places its bread into the basket first.",
       "frequencyLabels": [
         "Dominant modality",
-        "Non dominant modality"
+        "Non-dominant modality"
       ],
       "frequencyNote": "The paper aggregates the dominant and alternative behaviors identified for each vanilla training seed. The dominant behavior can differ across seeds; colors therefore identify frequency groups, not fixed physical behaviors.",
       "rollout": {
@@ -240,8 +240,8 @@
         38.33,
         13.57
       ],
-      "takeaway": "All four demonstrated modes appear in rollouts.",
-      "description": "All four demonstrated modalities appear. The mode absent from vanilla rollouts accounts for 16.03% of Immiscible rollouts.",
+      "takeaway": "All four demonstrated behaviors are back.",
+      "description": "The behavior that never appears in vanilla rollouts now accounts for 16.03% of them. Overall success changes from 100.00% to 93.33%.",
       "time": 98.3,
       "modalities": [
         "Left arm + clockwise rotation",
@@ -319,8 +319,8 @@
         49.44,
         28.33
       ],
-      "takeaway": "The previously absent mode reaches 11.1%.",
-      "description": "Immiscible recovers a fourth mode absent from vanilla rollouts and increases another suppressed mode from 6.70% to 26.70%.",
+      "takeaway": "A behavior absent from vanilla rollouts returns.",
+      "description": "The missing fourth behavior reaches 11.10%, and a suppressed one rises from 6.70% to 26.70%. Overall success changes from 86.67% to 73.33%.",
       "time": 105.5,
       "modalities": [
         "Left arm + clockwise rotation",
@@ -381,8 +381,8 @@
         50,
         0
       ],
-      "takeaway": "Both hand modalities reach a 50:50 split.",
-      "description": "The evaluated rollouts change from one hand only to a 50:50 split. Overall success changes from 75% to 60%.",
+      "takeaway": "Both hands, in a 50:50 split.",
+      "description": "Vanilla always uses the same hand. Immiscible uses each hand in half of its rollouts. Overall success changes from 75% to 60%.",
       "time": 62.8,
       "modalities": [
         "Placement with the left hand",
@@ -391,7 +391,7 @@
       "modalityDescription": "The G1 can place the banana on the plate using either hand.",
       "frequencyLabels": [
         "Dominant modality",
-        "Non dominant modality"
+        "Non-dominant modality"
       ],
       "frequencyNote": "The paper reports the hand selected by vanilla first and the other hand second, without identifying the selected hand as left or right. Immiscible uses each hand in 50% of rollouts.",
       "rollout": {
@@ -432,8 +432,8 @@
         50,
         0
       ],
-      "takeaway": "Both hand modalities reach a 50:50 split.",
-      "description": "Both hand modalities are preserved in a 50:50 split across the evaluated rollouts. Overall success changes from 100% to 90%.",
+      "takeaway": "Both hands, in a 50:50 split.",
+      "description": "Vanilla always uses the same hand. Immiscible uses each hand in half of its rollouts. Overall success changes from 100% to 90%.",
       "time": 50.3,
       "modalities": [
         "Placement with the left hand",
@@ -442,7 +442,7 @@
       "modalityDescription": "The G1 can place the can in the bin using either hand.",
       "frequencyLabels": [
         "Dominant modality",
-        "Non dominant modality"
+        "Non-dominant modality"
       ],
       "frequencyNote": "The paper reports the hand selected by vanilla first and the other hand second, without identifying the selected hand as left or right. Immiscible uses each hand in 50% of rollouts.",
       "rollout": {
