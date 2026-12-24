@@ -1,473 +1,291 @@
-// Reading versions. The head script sets data-view before first paint; this keeps the
-// buttons, the URL (?view=technical) and the saved choice in step, and keeps the reader's place.
-(() => {
-  const root = document.documentElement;
-  const buttons = [...document.querySelectorAll('[data-view-choice]')];
-  const status = document.getElementById('view-status');
-  const labels = {general: 'General version', technical: 'Technical version'};
-  const sync = view => buttons.forEach(button =>
-    button.setAttribute('aria-pressed', String(button.dataset.viewChoice === view)));
-  const anchor = () => [...document.querySelectorAll('main > section[id], main > div[id]')]
-    .find(section => section.getBoundingClientRect().bottom > 80);
-  const setView = (view, announce) => {
-    if (view === root.dataset.view) return;
-    const keep = window.scrollY > 200 ? anchor() : null;
-    const before = keep ? keep.getBoundingClientRect().top : 0;
-    root.dataset.view = view;
-    sync(view);
-    try { localStorage.setItem('idp-view', view); } catch (_) { /* Storage may be unavailable. */ }
-    const url = new URL(location.href);
-    if (view === 'technical') url.searchParams.set('view', 'technical');
-    else url.searchParams.delete('view');
-    history.replaceState(history.state, '', url);
-    if (keep) window.scrollBy(0, keep.getBoundingClientRect().top - before);
-    if (announce && status) status.textContent = `Showing the ${labels[view].toLowerCase()}.`;
-    document.dispatchEvent(new CustomEvent('idp:viewchange', {detail: {view}}));
-  };
-  sync(root.dataset.view === 'technical' ? 'technical' : 'general');
-  buttons.forEach(button => button.addEventListener('click', () => setView(button.dataset.viewChoice, true)));
-  // A link straight to a technical-only anchor opens the technical version.
-  const openHashTarget = () => {
-    let target = null;
-    try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch (_) { return; }
-    if (target && target.closest('.only-technical') && root.dataset.view !== 'technical') {
-      setView('technical', false);
-      target.scrollIntoView();
-    }
-  };
-  openHashTarget();
-  window.addEventListener('hashchange', openHashTarget);
-})();
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const play = video => { const p = video.play(); if (p && p.catch) p.catch(() => {}); };
+const load = video => { if (!video.getAttribute('src')) video.src = video.dataset.src; };
 
-'use strict';
-const tabs = [...document.querySelectorAll('.task-tab')];
-const panel = document.getElementById('result-panel');
-let tasks = [];
-let selectedTask = 'pusht';
-const format = value => Number(value).toFixed(2).replace(/\.00$/, '');
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const imageLoads = new Map();
-const imageSlots = new Map();
-let rolloutPaused = reducedMotion.matches;
-let rolloutVisible = !('IntersectionObserver' in window);
-let activeTask = null;
-
-function loadTaskImage(src) {
-  if (imageLoads.has(src)) return imageLoads.get(src);
-  const promise = new Promise((resolve, reject) => {
-    const image = new Image();
-    image.decoding = 'async';
-    image.onload = async () => {
-      // Decode offscreen, so the browser never paints an old task while decoding.
-      try { await image.decode(); } catch (_) { /* onload already confirmed usable pixels. */ }
-      resolve(image);
-    };
-    image.onerror = () => reject(new Error(`Unable to load ${src}`));
-    image.src = src;
-  });
-  imageLoads.set(src, promise);
-  promise.catch(() => imageLoads.delete(src));
-  return promise;
-}
-
-function showTaskImage(id, src, taskId, attributes, fallback) {
-  let slot = imageSlots.get(id);
-  if (!slot) {
-    slot = {element: document.getElementById(id), version: 0};
-    imageSlots.set(id, slot);
-  }
-  if (slot.src === src && slot.taskId === taskId) return;
-  slot.src = src;
-  slot.taskId = taskId;
-  const version = ++slot.version;
-  const container = slot.element.parentElement;
-  container.setAttribute('aria-busy', 'true');
-  container.classList.remove('media-unavailable');
-  // A still from this task may remain while its animation loads, never another task.
-  if (slot.element.dataset.task !== taskId || !fallback) slot.element.style.visibility = 'hidden';
-  Object.assign(slot.element, attributes);
-  let primaryReady = false;
-  const install = image => {
-    if (slot.version !== version) return;
-    Object.assign(image, attributes, {id, loading: 'eager'});
-    image.dataset.task = taskId;
-    image.style.visibility = 'visible';
-    if (slot.element !== image) slot.element.replaceWith(image);
-    slot.element = image;
-    container.setAttribute('aria-busy', 'false');
-  };
-  const poster = fallback ? loadTaskImage(fallback) : null;
-  if (poster) poster.then(image => {
-    if (!primaryReady) install(image);
-  }).catch(() => {});
-  loadTaskImage(src).then(image => {
-    primaryReady = true;
-    install(image);
-  }).catch(async () => {
-    try {
-      if (!poster) throw new Error('No fallback image');
-      install(await poster);
-    } catch (_) {
-      if (slot.version === version) {
-        container.setAttribute('aria-busy', 'false');
-        container.classList.add('media-unavailable');
-      }
-    }
-    if (slot.version === version) slot.src = null; // Allow a later retry.
-  });
-}
-
-function syncRollout() {
-  if (!activeTask) return;
-  const rollout = activeTask.rollout;
-  const playing = !rolloutPaused && rolloutVisible && !document.hidden;
-  showTaskImage('task-rollout-image', playing ? rollout.gif : rollout.still, activeTask.id, {
-    alt: rollout.count
-      ? `${rollout.count} example Immiscible Diffusion Policy rollouts for ${activeTask.name}`
-      : `Example Immiscible Diffusion Policy rollout for ${activeTask.name}`,
-    width: rollout.width, height: rollout.height
-  }, playing ? rollout.still : null);
-}
-function renderRollout(task) {
-  const illustration = document.getElementById('task-illustration');
-  illustration.hidden = !task.illustration;
-  document.querySelector('.task-introduction').classList.toggle('has-task-illustration', Boolean(task.illustration));
-  if (task.illustration) {
-    showTaskImage('task-illustration-image', task.illustration.src, task.id, {
-      alt: task.illustration.alt, width: task.illustration.width, height: task.illustration.height
-    });
-  } else {
-    // Invalidate any illustration still loading for the previously selected task.
-    const slot = imageSlots.get('task-illustration-image');
-    if (slot) { slot.version++; slot.src = null; }
-  }
-  const media = document.querySelector('.task-media');
-  const rolloutRatio = task.rollout.width / task.rollout.height;
-  const illustrationRatio = task.illustration ? task.illustration.width / task.illustration.height : 0;
-  // Equal visual height, native proportions, and one consistent gap between images.
-  media.style.setProperty('--illustration-column', `${illustrationRatio || 1}fr`);
-  media.style.setProperty('--rollout-column', `${rolloutRatio}fr`);
-  media.style.setProperty('--media-width', `${160 * (illustrationRatio + rolloutRatio) + (task.illustration ? 12 : 0)}px`);
-  activeTask = task;
-  syncRollout();
-}
-reducedMotion.addEventListener('change', event => {
-  rolloutPaused = event.matches;
-  syncRollout();
-});
-document.addEventListener('visibilitychange', syncRollout);
-window.addEventListener('pageshow', syncRollout);
-if ('IntersectionObserver' in window) {
-  const rolloutObserver = new IntersectionObserver(entries => {
-    rolloutVisible = entries[0].isIntersecting;
-    syncRollout();
-  });
-  // Observe the stable container, since decoded images are swapped atomically.
-  rolloutObserver.observe(document.querySelector('.task-rollout'));
-}
-const labelCanvas = document.createElement('canvas');
-const labelContext = labelCanvas.getContext('2d');
-const svgNamespace = 'http://www.w3.org/2000/svg';
-function svgElement(name, attributes = {}) {
-  const element = document.createElementNS(svgNamespace, name);
-  Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
-  return element;
-}
-function layoutDistributionLabels() {
-  document.querySelectorAll('.distribution-row').forEach((row, rowIndex) => {
-    row.querySelector('.bar-callouts')?.remove();
-    const rail = row.querySelector('.bar-rail');
-    const width = rail.clientWidth;
-    if (!width) return;
-    const segments = [...rail.children];
-    const total = segments.reduce((sum, segment) => sum + Number(segment.dataset.value), 0);
-    labelContext.font = '13px Arial';
-    let cumulative = 0;
-    const labels = [];
-    segments.forEach((segment, segmentIndex) => {
-      const value = Number(segment.dataset.value);
-      const text = `${format(value)}%`;
-      const fraction = value / total;
-      const fits = value >= 10 && width * fraction >= labelContext.measureText(text).width + 12;
-      segment.textContent = fits ? text : '';
-      if (!fits) {
-        labels.push({text, segmentIndex, color: getComputedStyle(segment).backgroundColor,
-          anchor: width * (cumulative + fraction / 2),
-          width: labelContext.measureText(text).width + 8});
-      }
-      cumulative += fraction;
-    });
-    if (!labels.length) return;
-    // Spread adjacent labels within the chart, retaining their left to right order.
-    const lanes = [[]];
-    let used = 0;
-    labels.forEach(label => {
-      if (used && used + 10 + label.width > width - 4) {
-        lanes.push([]);
-        used = 0;
-      }
-      lanes[lanes.length - 1].push(label);
-      used += label.width + (used ? 10 : 0);
-    });
-    const height = 40 + (lanes.length - 1) * 24;
-    const svg = svgElement('svg', {class: 'bar-callouts', viewBox: `0 0 ${width} ${height}`,
-      width, height, 'aria-hidden': 'true', focusable: 'false'});
-    const defs = svgElement('defs');
-    labels.forEach(label => {
-      label.markerId = `bar-arrow-${rowIndex}-${label.segmentIndex}`;
-      const marker = svgElement('marker', {id: label.markerId, viewBox: '0 0 6 6', refX: 5, refY: 3,
-        markerWidth: 5, markerHeight: 5, orient: 'auto'});
-      marker.append(svgElement('path', {d: 'M 0 0 L 6 3 L 0 6 Z', fill: label.color}));
-      defs.append(marker);
-    });
-    svg.append(defs);
-    const arrows = svgElement('g');
-    const texts = svgElement('g');
-    lanes.forEach((lane, laneIndex) => {
-      lane.forEach((label, index) => {
-        label.center = Math.max(label.width / 2 + 2, Math.min(width - label.width / 2 - 2, label.anchor));
-        if (index) label.center = Math.max(label.center,
-          lane[index - 1].center + lane[index - 1].width / 2 + label.width / 2 + 10);
-      });
-      for (let i = lane.length - 1; i >= 0; i--) {
-        const limit = i === lane.length - 1 ? width - lane[i].width / 2 - 2
-          : lane[i + 1].center - lane[i + 1].width / 2 - lane[i].width / 2 - 10;
-        lane[i].center = Math.min(lane[i].center, limit);
-      }
-      lane.forEach(label => {
-        const baseline = 33 + laneIndex * 24;
-        const anchor = Math.max(2, Math.min(width - 2, label.anchor));
-        arrows.append(svgElement('path', {d: `M ${label.center} ${baseline - 13} L ${anchor} 2`,
-          fill: 'none', stroke: label.color, 'stroke-width': 1, 'marker-end': `url(#${label.markerId})`}));
-        texts.append(svgElement('rect', {x: label.center - label.width / 2, y: baseline - 11,
-          width: label.width, height: 15, fill: '#fff'}));
-        const text = svgElement('text', {x: label.center, y: baseline, 'text-anchor': 'middle', fill: label.color});
-        text.textContent = label.text;
-        texts.append(text);
-      });
-    });
-    svg.append(arrows, texts);
-    row.append(svg);
-  });
-}
-let chartWidth = 0;
-if ('ResizeObserver' in window) {
-  new ResizeObserver(entries => {
-    const width = entries[0].contentRect.width;
-    if (Math.abs(width - chartWidth) > 0.5) {
-      chartWidth = width;
-      layoutDistributionLabels();
-    }
-  }).observe(document.getElementById('distribution-bars'));
-} else {
-  window.addEventListener('resize', layoutDistributionLabels);
-}
-function renderTask(id, focus = false) {
-  selectedTask = id;
-  const task = tasks.find(t => t.id === id);
-  if (!task) return;
-  renderRollout(task);
-  tabs.forEach(tab => {
-    const selected = tab.dataset.task === id;
-    tab.setAttribute('aria-selected', selected);
-    tab.tabIndex = selected ? 0 : -1;
-    if (selected && focus) tab.focus();
-  });
-  panel.setAttribute('aria-labelledby', `tab-${id}`);
-  document.getElementById('task-title').textContent = task.name;
-  document.getElementById('result-meta').textContent = task.environment;
-  const modalityList = document.getElementById('task-modalities');
-  modalityList.replaceChildren(...task.modalities.map(label => {
-    const item = document.createElement('li');
-    item.textContent = label;
-    return item;
+/* ---------- Films: load near the viewport, play while visible, click to pause ---------- */
+const films = $$('video[data-src]');
+const partner = new Map();
+$$('.pair').forEach(pair => {
+  const [a, b] = $$('video', pair);
+  partner.set(a, b); partner.set(b, a);
+  // Both clips of a comparison start together, rest on the outcome, then restart together.
+  [a, b].forEach(video => video.addEventListener('ended', () => {
+    const other = partner.get(video);
+    if (!other.ended && !other.error && !other.paused) return;
+    setTimeout(() => [a, b].forEach(v => {
+      v.currentTime = 0;
+      if (v.dataset.visible && !v.dataset.held) play(v);
+    }), 900);
   }));
-  document.getElementById('takeaway').textContent = task.takeaway;
-  document.getElementById('result-description').textContent = task.description;
-  document.getElementById('performance-title').textContent = `Task ${task.metric.toLowerCase()}`;
-  document.getElementById('vanilla-performance').textContent = `${format(task.performance[0])}%`;
-  document.getElementById('ours-performance').textContent = `${format(task.performance[1])}%`;
-  const bars = document.getElementById('distribution-bars');
-  bars.replaceChildren();
-  for (const [key, label] of [['vanilla', 'Vanilla'], ['ours', 'Immiscible']]) {
-    const row = document.createElement('div');
-    row.className = 'distribution-row';
-    const name = document.createElement('p');
-    name.className = `distribution-label ${key === 'ours' ? 'ours-label' : ''}`;
-    name.textContent = label;
-    const rail = document.createElement('div');
-    rail.className = 'bar-rail';
-    rail.setAttribute('role', 'img');
-    rail.setAttribute('aria-label', `${label}: ${task[key].map((v,i) => `${task.frequencyLabels[i]} ${format(v)} percent`).join(', ')}`);
-    task[key].forEach((value, index) => {
-      const segment = document.createElement('span');
-      segment.className = `bar-segment mode-${index + 1}`;
-      segment.style.flexGrow = value;
-      segment.setAttribute('aria-hidden', 'true');
-      segment.dataset.value = value;
-      rail.append(segment);
-    });
-    row.append(name,rail);
-    bars.append(row);
-  }
-  layoutDistributionLabels();
-  const legend = document.getElementById('mode-legend');
-  legend.replaceChildren();
-  task.ours.forEach((_,index) => {
-    const item = document.createElement('span');
-    const swatch = document.createElement('i');
-    swatch.className = `mode-${index+1}`;
-    swatch.setAttribute('aria-hidden','true');
-    item.append(swatch, task.frequencyLabels[index]);
-    legend.append(item);
+});
+const toggle = video => {
+  if (video.controls) return;
+  const group = partner.has(video) ? [video, partner.get(video)] : [video];
+  const pause = !video.paused;
+  group.forEach(v => {
+    load(v);
+    if (pause) { v.dataset.held = '1'; v.pause(); } else { delete v.dataset.held; play(v); }
   });
-}
-tabs.forEach((tab,index) => {
-  const preload = () => {
-    const task = tasks.find(task => task.id === tab.dataset.task);
-    if (task && !reducedMotion.matches) loadTaskImage(task.rollout.gif).catch(() => {});
-  };
-  tab.addEventListener('pointerenter', preload);
-  tab.addEventListener('focus', preload);
-  tab.addEventListener('click', () => renderTask(tab.dataset.task));
-  tab.addEventListener('keydown', event => {
-    const targets = {ArrowRight:(index+1)%tabs.length, ArrowLeft:(index-1+tabs.length)%tabs.length, Home:0, End:tabs.length-1};
-    if (event.key in targets) {
-      event.preventDefault();
-      renderTask(tabs[targets[event.key]].dataset.task, true);
-    }
+};
+films.forEach(video => {
+  video.addEventListener('click', () => toggle(video));
+  video.addEventListener('keydown', event => {
+    if ((event.key === ' ' || event.key === 'Enter') && !video.controls) { event.preventDefault(); toggle(video); }
   });
 });
-fetch('data/results.json?v=site-copy-20261222', {cache: 'no-cache'}).then(response => {
-  if (!response.ok) throw new Error('Unable to load results');
+if ('IntersectionObserver' in window) {
+  const loader = new IntersectionObserver(entries => entries.forEach(({isIntersecting, target}) => {
+    if (isIntersecting) { target.preload = 'auto'; load(target); loader.unobserve(target); }
+  }), {rootMargin: '700px 0px'});
+  const player = new IntersectionObserver(entries => entries.forEach(({isIntersecting, target}) => {
+    if (isIntersecting) {
+      target.dataset.visible = '1';
+      if (!target.dataset.held && !target.controls) { load(target); play(target); }
+    } else {
+      delete target.dataset.visible;
+      target.pause();
+    }
+  }), {threshold: 0.2});
+  films.forEach(video => {
+    if (reduced.matches) video.dataset.held = '1'; else loader.observe(video);
+    player.observe(video);
+  });
+} else {
+  films.forEach(video => { load(video); video.controls = true; });
+}
+
+/* The header button swaps the silent loop for the narrated video. */
+$('#full-video').addEventListener('click', event => {
+  event.preventDefault();
+  const film = $('#hero-film');
+  if (!film.classList.contains('full')) {
+    film.classList.add('full');
+    film.loop = false; film.muted = false; film.controls = true;
+    film.removeAttribute('poster');
+    film.src = 'assets/demo.mp4';
+  }
+  film.scrollIntoView({behavior: reduced.matches ? 'auto' : 'smooth', block: 'center'});
+  play(film);
+});
+
+/* ---------- Method: the numbered steps drive the film ---------- */
+{
+  const film = $('#method-film'), control = $('#method-play'), steps = $$('.steps [data-t]');
+  const times = steps.map(step => Number(step.dataset.t));
+  const mark = () => {
+    let current = 0;
+    times.forEach((t, i) => { if (film.currentTime >= t - 0.05) current = i; });
+    steps.forEach((step, i) => {
+      step.classList.toggle('on', i === current);
+      if (i === current) step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
+    });
+  };
+  const label = () => { control.textContent = film.paused ? 'Play' : 'Pause'; };
+  steps.forEach((step, i) => step.addEventListener('click', () => {
+    load(film);
+    delete film.dataset.held;
+    const seek = () => { film.currentTime = times[i]; mark(); play(film); };
+    if (film.readyState) seek(); else film.addEventListener('loadedmetadata', seek, {once: true});
+  }));
+  control.addEventListener('click', () => toggle(film));
+  film.addEventListener('timeupdate', mark);
+  film.addEventListener('play', label);
+  film.addEventListener('pause', label);
+  mark(); label();
+}
+
+/* ---------- Bars: start from the demonstrations, move to the result once seen ---------- */
+const onceSeen = (element, threshold, run) => {
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) { observer.disconnect(); run(); }
+  }, {threshold});
+  observer.observe(element);
+};
+if ('IntersectionObserver' in window && !reduced.matches) {
+  $$('.split, .bars').forEach(element => {
+    element.classList.add('wait');
+    onceSeen(element, 0.9, () => element.classList.remove('wait'));
+  });
+}
+
+/* ---------- Training curves, drawn from the data behind Fig. 5 ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const svg = (name, attributes = {}, parent, text) => {
+  const element = document.createElementNS(NS, name);
+  for (const key in attributes) element.setAttribute(key, attributes[key]);
+  if (text !== undefined) element.textContent = text;
+  if (parent) parent.append(element);
+  return element;
+};
+const BLUE = ['#4a61cf', '#8998e0', '#b7c0ec', '#dbdff5'], ORANGE = ['#ec9335', '#f3b97c', '#f7d4ae', '#fbe9d7'];
+const at = (rows, x, column = 1) => {
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1], b = rows[i];
+    if (x <= b[0]) return a[column] + (b[column] - a[column]) * (x - a[0]) / (b[0] - a[0]);
+  }
+  return rows[rows.length - 1][column];
+};
+const percent = value => `${(value * 100).toFixed(1)}%`;
+let clipId = 0;
+
+function frame(host, panel, title, height, label) {
+  const W = 380, H = height, box = {l: 46, r: W - 16, t: 34, b: H - 44};
+  const root = svg('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label}, host);
+  const X = e => box.l + (box.r - box.l) * e / panel.last, Y = v => box.b - (box.b - box.t) * v;
+  svg('text', {x: box.l, y: 18, 'font-size': 16, 'font-weight': 600}, root, title);
+  const id = `reveal-${++clipId}`;
+  const rect = svg('rect', {x: box.l, y: 0, width: 0, height: H}, svg('clipPath', {id}, root));
+  const axis = () => {
+    for (let e = 0; e <= panel.last; e += panel.tick) {
+      svg('line', {x1: X(e), x2: X(e), y1: box.b, y2: box.b + 5, stroke: '#0d0f14'}, root);
+      svg('text', {x: X(e), y: box.b + 20, 'font-size': 13, 'text-anchor': 'middle'}, root, e);
+    }
+    svg('text', {x: (box.l + box.r) / 2, y: H - 6, 'font-size': 13, 'text-anchor': 'middle'}, root, 'Training epoch');
+    svg('path', {d: `M${box.l} ${box.t - 6}V${box.b}H${box.r}`, fill: 'none', stroke: '#0d0f14', 'stroke-width': 1.2}, root);
+    [0, 0.5, 1].forEach(v => svg('text', {x: box.l - 7, y: Y(v) + 4.5, 'font-size': 13, 'text-anchor': 'end'}, root, `${v * 100}%`));
+  };
+  const activation = () => svg('line', {x1: X(panel.activation), x2: X(panel.activation), y1: box.t - 6, y2: box.b,
+    stroke: '#595959', 'stroke-width': 1.6, 'stroke-dasharray': '6 4', opacity: 0}, root);
+  return {root, box, X, Y, W, clip: `url(#${id})`, rect, axis, activation};
+}
+
+// The Push-T block rides on our curve; it turns as training proceeds.
+const T_BLOCK = 'M-10 -9H10V-2.5H3.3V10H-3.3V-2.5H-10Z';
+
+function linePanel(host, panel) {
+  const end = key => percent(at(panel[key].mean, panel.last));
+  const f = frame(host, panel, panel.name, 290,
+    `${panel.name}: the dominant behavior ends at ${end('vanilla')} of rollouts for vanilla and ${end('ours')} for Immiscible`);
+  const {root, X, Y, box} = f;
+  [0.5, 1].forEach(v => svg('line', {x1: box.l, x2: box.r, y1: Y(v), y2: Y(v), stroke: '#e3e5ea'}, root));
+  const dash = f.activation();
+  const area = svg('g', {'clip-path': f.clip}, root);
+  const series = [['vanilla', BLUE[0], 2.4], ['ours', ORANGE[0], 3.6]].map(([key, color, width]) => {
+    const {mean, band} = panel[key];
+    const up = band.map(([e, , hi]) => `${X(e)} ${Y(hi)}`), down = band.map(([e, lo]) => `${X(e)} ${Y(lo)}`).reverse();
+    svg('path', {d: `M${up.join('L')}L${down.join('L')}Z`, fill: color, opacity: 0.18}, area);
+    svg('path', {d: `M${mean.map(([e, v]) => `${X(e)} ${Y(v)}`).join('L')}`, fill: 'none', stroke: color,
+      'stroke-width': width, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, area);
+    return {key, mean, color};
+  });
+  f.axis();
+  series.forEach(s => {
+    s.head = s.key === 'ours'
+      ? svg('path', {d: T_BLOCK, fill: s.color, stroke: '#fff', 'stroke-width': 1.6, 'stroke-linejoin': 'round'}, root)
+      : svg('circle', {r: 5, fill: s.color, stroke: '#fff', 'stroke-width': 1.6}, root);
+    s.value = svg('text', {'font-size': 15, 'font-weight': 700, 'text-anchor': 'end', opacity: 0}, root);
+    s.value.style.fill = s.key === 'ours' ? '#b4630f' : '#4a61cf';
+  });
+  const cursor = svg('line', {y1: box.t - 6, y2: box.b, stroke: '#0d0f14', opacity: 0}, root);
+  const epoch = svg('text', {y: box.t - 12, 'font-size': 13, 'text-anchor': 'middle', opacity: 0}, root);
+  const values = (e, x, show) => series.forEach(s => {
+    const y = Y(at(s.mean, e));
+    s.value.textContent = percent(at(s.mean, e));
+    s.value.setAttribute('x', Math.max(box.l + 52, x));
+    s.value.setAttribute('y', s.key === 'ours' ? Math.min(y + 27, box.b - 6) : y - 11);
+    s.value.setAttribute('opacity', show ? 1 : 0);
+  });
+  let done = false;
+  const draw = t => {
+    const e = panel.last * t;
+    f.rect.setAttribute('width', X(e) - box.l + 0.5);
+    dash.setAttribute('opacity', e >= panel.activation ? 1 : 0);
+    series.forEach(s => s.head.setAttribute('transform',
+      `translate(${X(e)} ${Y(at(s.mean, e))})${s.key === 'ours' ? ` rotate(${-45 + 405 * t})` : ''}`));
+    done = t >= 1;
+    values(e, X(e) + 8, done);
+    cursor.setAttribute('opacity', 0); epoch.setAttribute('opacity', 0);
+  };
+  root.addEventListener('pointermove', event => {
+    if (!done) return;
+    const r = root.getBoundingClientRect();
+    const x = Math.max(box.l, Math.min(box.r, (event.clientX - r.left) * f.W / r.width));
+    const e = (x - box.l) / (box.r - box.l) * panel.last;
+    cursor.setAttribute('x1', x); cursor.setAttribute('x2', x); cursor.setAttribute('opacity', 0.35);
+    epoch.setAttribute('x', Math.max(box.l + 90, Math.min(box.r - 28, x))); epoch.setAttribute('opacity', 1);
+    epoch.textContent = `epoch ${Math.round(e)}`;
+    series.forEach(s => s.head.setAttribute('transform', `translate(${x} ${Y(at(s.mean, e))})`));
+    values(e, x - 8, true);
+  });
+  root.addEventListener('pointerleave', () => { if (done) draw(1); });
+  return draw;
+}
+
+function areaPanel(host, panel, key) {
+  const colors = key === 'ours' ? ORANGE : BLUE, name = key === 'ours' ? 'Immiscible' : 'Vanilla';
+  const f = frame(host, panel, `${panel.name}, ${name}`, 220, `${panel.name}: share of each of four behaviors over training for ${name}`);
+  const {root, X, Y, box} = f, rows = panel[key];
+  const group = svg('g', {'clip-path': f.clip}, root);
+  const line = column => rows.map(row => `${X(row[0])} ${Y(column ? row[column] : 0)}`);
+  for (let m = 1; m <= 4; m++) {
+    svg('path', {d: `M${line(m).join('L')}L${line(m - 1).reverse().join('L')}Z`, fill: colors[m - 1],
+      stroke: '#fff', 'stroke-width': 1.4, 'stroke-linejoin': 'round'}, group);
+  }
+  const dash = f.activation();
+  f.axis();
+  const edge = svg('line', {y1: Y(1), y2: box.b, stroke: colors[0], 'stroke-width': 2.5}, root);
+  return t => {
+    const x = X(panel.last * t);
+    f.rect.setAttribute('width', x - box.l + 0.5);
+    dash.setAttribute('opacity', panel.last * t >= panel.activation ? 1 : 0);
+    edge.setAttribute('x1', x); edge.setAttribute('x2', x);
+    edge.setAttribute('opacity', t >= 1 ? 0 : 1);
+  };
+}
+
+function animate(figure, draws, duration) {
+  const replay = $('.replay', figure), drawAll = t => draws.forEach(draw => draw(t));
+  let request = 0;
+  const run = () => {
+    cancelAnimationFrame(request);
+    replay.hidden = true;
+    let start;
+    const tick = now => {
+      start ??= now;
+      const t = Math.min(1, (now - start) / duration);
+      drawAll(t);
+      if (t < 1) request = requestAnimationFrame(tick); else replay.hidden = false;
+    };
+    request = requestAnimationFrame(tick);
+  };
+  replay.addEventListener('click', run);
+  if (reduced.matches || !('IntersectionObserver' in window)) { drawAll(1); return; }
+  drawAll(0);
+  onceSeen($('.panels', figure), innerWidth < 900 ? 0.25 : 0.5, run);
+}
+
+fetch('data/training_curves.json?v=20261223').then(response => {
+  if (!response.ok) throw new Error('curves unavailable');
   return response.json();
 }).then(data => {
-  tasks = data.tasks;
-  // Small stills make a correct task preview available before its larger GIF arrives.
-  tasks.forEach(task => {
-    loadTaskImage(task.rollout.still).catch(() => {});
-    if (task.illustration) loadTaskImage(task.illustration.src).catch(() => {});
-  });
-  renderTask(selectedTask);
-}).catch(() => {
-  document.getElementById('distribution-bars').textContent = 'The interactive chart could not load. View the complete results in the table below.';
-});
-document.querySelectorAll('[data-select-task]').forEach(link => link.addEventListener('click', () => {
-  selectedTask = link.dataset.selectTask;
-  renderTask(selectedTask);
-}));
-const collapseMedia = document.querySelector('.collapse-rollouts');
-const collapseInitialImage = document.getElementById('collapse-rollout');
-const collapsePoster = collapseInitialImage.getAttribute('src');
-const collapseAnimation = collapseInitialImage.dataset.animation;
-let collapseVisible = !('IntersectionObserver' in window);
-function syncCollapseRollout() {
-  const playing = collapseVisible && !reducedMotion.matches && !document.hidden;
-  showTaskImage('collapse-rollout', playing ? collapseAnimation : collapsePoster, 'collapse', {
-    alt: 'Vanilla Diffusion Policy rollouts in Push T showing modality collapse',
-    width: 764, height: 606
-  }, playing ? collapsePoster : null);
-}
-reducedMotion.addEventListener('change', syncCollapseRollout);
-document.addEventListener('visibilitychange', syncCollapseRollout);
-window.addEventListener('pageshow', () => {
-  const rect = collapseMedia.getBoundingClientRect();
-  collapseVisible = rect.bottom > 0 && rect.top < window.innerHeight;
-  syncCollapseRollout();
-});
-if ('IntersectionObserver' in window) {
-  const collapseObserver = new IntersectionObserver(entries => {
-    collapseVisible = entries[0].isIntersecting;
-    syncCollapseRollout();
-  });
-  collapseObserver.observe(collapseMedia);
-  // Fetch the animation shortly before it enters view, retaining the still until decoded.
-  const preloadObserver = new IntersectionObserver(entries => {
-    if (entries[0].isIntersecting && !reducedMotion.matches) {
-      loadTaskImage(collapseAnimation).then(() => preloadObserver.disconnect()).catch(() => {});
-    }
-  }, {rootMargin: '400px'});
-  preloadObserver.observe(collapseMedia);
-} else {
-  syncCollapseRollout();
-}
-const demo = document.getElementById('demo-video');
-// A visitor controls playback; pause media that has left the screen.
-if ('IntersectionObserver' in window) {
-  const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-    if (!entry.isIntersecting) entry.target.pause();
-  }), {threshold:0});
-  observer.observe(demo);
-}
-document.getElementById('copy-citation').addEventListener('click', async () => {
-  const content = document.getElementById('bibtex').textContent;
-  const status = document.getElementById('copy-status');
+  const two = $('#training-results'), four = $('#training-four');
+  const lineHost = $('[data-plot="two"]'), areaHost = $('[data-plot="four"]');
+  const lines = data.two.map(panel => linePanel(lineHost, panel));
+  const areas = ['vanilla', 'ours'].flatMap(key => data.four.map(panel => areaPanel(areaHost, panel, key)));
+  two.classList.add('live');
+  animate(two, lines, 5200);
+  animate(four, areas, 4200);
+}).catch(() => { $('#training-four').hidden = true; /* the still of Fig. 5 above shows both plots */ });
+
+/* ---------- Links into folded blocks, and the citation ---------- */
+const openTarget = () => {
+  const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+  const fold = target && target.closest('details');
+  if (fold) { fold.open = true; fold.scrollIntoView(); }
+};
+addEventListener('hashchange', openTarget);
+openTarget();
+
+$('#copy-citation').addEventListener('click', async event => {
+  const button = event.currentTarget, source = $('#bibtex'), status = $('#copy-status');
   try {
-    if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-    await navigator.clipboard.writeText(content);
-    status.textContent = 'Citation copied.';
-    document.getElementById('copy-citation').textContent = 'Copied';
+    await navigator.clipboard.writeText(source.textContent);
+    button.textContent = 'Copied'; status.textContent = 'Citation copied.';
+    setTimeout(() => { button.textContent = 'Copy'; }, 1800);
   } catch (_) {
-    const range = document.createRange();
-    range.selectNodeContents(document.getElementById('bibtex'));
-    const selection = window.getSelection();
-    selection.removeAllRanges(); selection.addRange(range);
-    status.textContent = 'Citation selected. Copy it, or download the .bib file below.';
+    getSelection().selectAllChildren(source);
+    status.textContent = 'Citation selected. Copy it with your keyboard.';
   }
 });
-
-// Progressive enhancement: every section reveals on entry, without hiding content
-// from visitors who disable JavaScript or request reduced motion.
-if ('IntersectionObserver' in window) {
-  const revealBlocks = [...document.querySelectorAll(
-    '#overview, #collapse, #method, #results > .container > .section-heading, ' +
-    '.results-explorer, #training-results, #all-results, #conclusion, .implementation-section, #citation'
-  )];
-  let revealObserver;
-  const show = block => block.classList.remove('reveal-pending');
-  const configureReveals = () => {
-    if (revealObserver) revealObserver.disconnect();
-    if (reducedMotion.matches) {
-      revealBlocks.forEach(show);
-      return;
-    }
-    const inset = Math.min(100, Math.round(window.innerHeight * 0.12));
-    revealBlocks.forEach(block => {
-      const rect = block.getBoundingClientRect();
-      block.classList.add('scroll-reveal');
-      block.classList.toggle('reveal-pending',
-        (rect.top >= window.innerHeight - inset || rect.bottom <= 0) &&
-        !block.contains(document.activeElement));
-    });
-    revealObserver = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        const focused = entry.target.contains(document.activeElement);
-        entry.target.classList.toggle('reveal-pending', !entry.isIntersecting && !focused);
-      });
-    }, {rootMargin: `0px 0px -${inset}px 0px`, threshold: 0});
-    revealBlocks.forEach(block => revealObserver.observe(block));
-  };
-  const showTarget = target => {
-    if (!target) return;
-    revealBlocks.filter(block => block.contains(target)).forEach(show);
-    // A parent anchor such as #results reveals its first block, not every later figure.
-    const firstChildBlock = revealBlocks.find(block => target.contains(block));
-    if (firstChildBlock) show(firstChildBlock);
-  };
-  const showHash = () => {
-    try {
-      showTarget(document.getElementById(decodeURIComponent(location.hash.slice(1))));
-    } catch (_) { /* Ignore malformed fragment identifiers. */ }
-  };
-  configureReveals();
-  showHash();
-  window.addEventListener('hashchange', showHash);
-  document.addEventListener('focusin', event => showTarget(event.target));
-  reducedMotion.addEventListener('change', configureReveals);
-  document.addEventListener('idp:viewchange', configureReveals);
-  let resizeFrame;
-  window.addEventListener('resize', () => {
-    cancelAnimationFrame(resizeFrame);
-    resizeFrame = requestAnimationFrame(configureReveals);
-  });
-}
